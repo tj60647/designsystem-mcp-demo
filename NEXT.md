@@ -8,7 +8,7 @@ A tutorial and live demo of a Design System MCP server, answering at designsyste
 
 ## Next step
 
-Nothing here. The work continues in `tj60647/designsystem-studio`, whose NEXT.md starts by bringing over this repository's two October changes (`d77dc7a`, `6de6976`). Change this repository only to keep the live server working.
+Fix the build, the one change this repository still needs to keep the live server working. Every Vercel build since 22 November has failed: `package.json` asks for Node `>=20.0.0`, so Vercel builds on Node 26, and installing `better-sqlite3` 12.8.0 (Node 20 to 25 only) stalls until the build is stopped about 46 minutes later. Both projects still serve their last good builds, from 3 November. Pin `"engines": { "node": "24.x" }` (the projects' own setting), push it on a branch, and confirm the preview builds of both projects, `designsystem-mcp-demo` and `aroughidea-design-system-mcp`, finish Ready. Everything else continues in `tj60647/designsystem-studio`, whose NEXT.md starts by bringing over this repository's two October changes (`d77dc7a`, `6de6976`).
 
 ## After that
 

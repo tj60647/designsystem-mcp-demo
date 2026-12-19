@@ -1,25 +1,23 @@
 # Next
 
-Updated: 2026-11-22
+Updated: 2026-12-18
 
 ## Where it stands
 
-A tutorial and live demo of a Design System MCP server: a design system's tokens, components, themes and icons as tools an AI can query, with a web app that builds compliant UI by chat, answers questions about the system, and generates new systems. The demo answers at designsystem-mcp-demo.vercel.app/demo. The last work (25 October to 3 November 2026) let a second deployment serve A Rough Idea's design system from its published files, made `suggest_token` and `validate_component_usage` give answers agents can trust, and pointed the README at that design system's Get started page.
+A tutorial and live demo of a Design System MCP server, answering at designsystem-mcp-demo.vercel.app/demo, and the code of a second deployment, the Vercel project `aroughidea-design-system-mcp`, that gives AI assistants A Rough Idea's design system from its published files. On 2026-12-18 TJ chose Design System Studio (`tj60647/designsystem-studio`, which began as a copy of this repository) to replace it; new work happens there. This repository stays as it is, and running, until the studio can serve A Rough Idea's design system.
 
 ## Next step
 
-Bring `PLAN.md` up to date with what is built. Its Generate and Generate from Website tasks are still unchecked although `src/generator.ts`, `src/websiteExtractor.ts` and `src/playwrightExtractor.ts` exist; check each item against the code, tick what is done, and mark what was dropped (the website extractor was partly removed on 19 April). Do the same for the phases in `IMPORT_EXPORT_ROLLOUT_PLAN.md`.
+Nothing here. The work continues in `tj60647/designsystem-studio`, whose NEXT.md starts by bringing over this repository's two October changes (`d77dc7a`, `6de6976`). Change this repository only to keep the live server working.
 
 ## After that
 
-- Choose the next piece from what is left: the v0.4.0 background tasks (`batch_validate`, `full_audit`, and the rest) or the Import/Export readiness phases.
-- Remove `test-results/` from the repository and add it to `.gitignore`.
+- Once the studio serves A Rough Idea's design system: point the Vercel project `aroughidea-design-system-mcp` at the studio, update the design system's README (it names this repository as the MCP's server), and archive this repository.
 
 ## Blocked or waiting
 
-- None.
+- Archiving waits on the studio serving A Rough Idea's design system.
 
 ## Open questions
 
-- Is the demo's own generator still wanted, now that the main use is serving one design system to agents?
-- This plan was drafted by Claude on 2026-11-22 from the code and its history. Is the next step right?
+- None.

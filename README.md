@@ -4,6 +4,8 @@
 
 **[→ Try the live demo](https://designsystem-mcp-demo.vercel.app/demo)**
 
+> **Being replaced by [Design System Studio](https://github.com/tj60647/designsystem-studio)** (decided 18 December 2026). The studio began as a copy of this repository and adds sign-in and design systems of each person's own; new work happens there. This repository stays as it is while it still runs the server that gives AI assistants A Rough Idea's design system. Once the studio can do that too, the server moves there and this repository is archived.
+
 ---
 
 ## Table of Contents

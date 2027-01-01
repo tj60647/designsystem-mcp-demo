@@ -131,6 +131,27 @@ const STYLE_GUIDE_SCHEMA_BODY = {
       description: "Named composition patterns with component lists, spacing conventions, and slot definitions.",
       items: { type: "object" },
     },
+    editorial: {
+      type: "object",
+      description: "Optional editorial guidance and approved examples in Markdown.",
+      properties: {
+        writing: { type: "string" },
+        research: { type: "string" },
+        punctuation: { type: "string" },
+        examples: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["type", "title", "text"],
+            properties: {
+              type: { enum: ["explanation", "practical", "project"] },
+              title: { type: "string", minLength: 1 },
+              text: { type: "string", minLength: 1 },
+            },
+          },
+        },
+      },
+    },
   },
 };
 

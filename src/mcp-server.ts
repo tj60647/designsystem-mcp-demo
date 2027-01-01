@@ -4,7 +4,7 @@
  * License: MIT
  *
  * Defines the MCP server and registers all six primitive types:
- *   - Tools (27): executable functions for querying design system data
+ *   - Tools (28 plus 3 for remote design systems): executable functions for querying design system data
  *   - Resources (14 URIs + templates): read-only reference documents
  *   - Prompts (10): reusable parameterized templates for LLM interaction
  *   - Logging: structured log events via notifications/message
@@ -20,7 +20,7 @@
 
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getData } from "./dataStore.js";
+import { getData, isReadOnly } from "./dataStore.js";
 import { DATA_SCHEMAS } from "./schemas.js";
 import { componentNotFound, rankTokens, validateUsage, type PlannedComponents } from "./answers.js";
 
@@ -121,6 +121,13 @@ interface DeprecationEntry {
   replacements: string[];
 }
 
+const exampleTypes = ["explanation", "practical", "project"] as const;
+const writingExamples = z.array(z.object({
+  type: z.enum(exampleTypes),
+  title: z.string().min(1),
+  text: z.string().min(1),
+}));
+
 interface StyleGuideData {
   principles:          Record<string, unknown>[];
   colorUsage:          Record<string, unknown>;
@@ -131,6 +138,12 @@ interface StyleGuideData {
   // describes the loaded system rather than the sample one.
   layoutGuidance?:     Record<string, unknown>;
   guidelines?:         Partial<Record<"accessibility" | "layout" | "content" | "motion", string>>;
+  editorial?: {
+    writing?: string;
+    punctuation?: string;
+    research?: string;
+    examples?: z.infer<typeof writingExamples>;
+  };
   // Optional: components the system plans but does not have yet, so an agent says "planned".
   plannedComponents?:  PlannedComponents;
 }
@@ -1214,8 +1227,59 @@ export function createMcpServer(): McpServer {
     }
   );
 
+  if (isReadOnly()) {
+    // Keep optional editorial material separate so a research request does not
+    // introduce voice guidance or examples into the writer's context.
+    const editorial = styleGuide?.editorial;
+    function unavailable(subject: string) {
+      return {
+        isError: true,
+        content: [{ type: "text" as const, text: `The current design system has no published ${subject}.` }],
+      };
+    }
+
+    server.registerTool("get_writing_style", {
+      description: "Read the author's writing style and voice guide for essays, project descriptions, and explanations. House punctuation is supplied separately. Use get_writing_examples for complete examples.",
+      annotations: { readOnlyHint: true },
+    }, async () => {
+      const writing = editorial?.writing;
+      if (typeof writing !== "string" || !writing.trim()) return unavailable("writing style guide");
+      const content = [{ type: "text" as const, text: writing }];
+      const punctuation = editorial?.punctuation;
+      if (typeof punctuation === "string" && punctuation.trim()) {
+        content.push({ type: "text", text: `## House punctuation\n\n${punctuation}` });
+      }
+      return { content };
+    });
+
+    server.registerTool("get_research_guidelines", {
+      description: "Read the research and editorial process before preparing a brief, checking sources, attributing intent, or drafting and revising a project account.",
+      annotations: { readOnlyHint: true },
+    }, async () => {
+      const research = editorial?.research;
+      if (typeof research !== "string" || !research.trim()) return unavailable("research guidelines");
+      return { content: [{ type: "text", text: research }] };
+    });
+
+    server.registerTool("get_writing_examples", {
+      description: "Read approved writing examples as Markdown. Use these to study the author's voice. Source facts for new work independently.",
+      inputSchema: {
+        type: z.enum(["all", ...exampleTypes]).optional()
+          .describe("Choose explanation, practical guidance (practical), or a project description (project). Omit for all examples."),
+      },
+      annotations: { readOnlyHint: true },
+    }, async ({ type = "all" }) => {
+      const result = writingExamples.safeParse(editorial?.examples);
+      if (!result.success) return unavailable("writing examples");
+      const examples = result.data.filter(example => type === "all" || example.type === type);
+      if (!examples.length) return unavailable(`writing examples for ${type}`);
+      const text = examples.map(example => `## ${example.title}\n\n${example.text}`).join("\n\n");
+      return { content: [{ type: "text", text }] };
+    });
+  }
+
   // =======================================================================
-  // RESOURCES — v0.3.0
+  // RESOURCES - v0.3.0
   // Read-only reference documents that agents can pull into context.
   // =======================================================================
 

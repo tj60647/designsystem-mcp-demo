@@ -14,7 +14,7 @@
 2. [Why this matters](#2-why-this-matters)
 3. [Core concepts](#3-core-concepts)
 4. [How it works end-to-end](#4-how-it-works-end-to-end)
-5. [The 28 MCP tools — and when to use them](#5-the-28-mcp-tools--and-when-to-use-them)
+5. [The MCP tools and when to use them](#5-the-mcp-tools-and-when-to-use-them)
 6. [Using the demo](#6-using-the-demo)
 7. [Connecting an AI client](#7-connecting-an-ai-client)
 8. [Key design considerations](#8-key-design-considerations)
@@ -190,7 +190,7 @@ The key distinction: the AI's output is anchored to the real design system defin
 
 ---
 
-## 5. The 28 MCP tools — and when to use them
+## 5. The MCP tools and when to use them
 
 AI clients call these tools via `POST /mcp` using the JSON-RPC protocol.
 
@@ -236,6 +236,16 @@ AI clients call these tools via `POST /mcp` using the JSON-RPC protocol.
 | `check_contrast` | WCAG 2.1 AA/AAA contrast ratio checker |
 | `get_accessibility_guidance` | Per-component ARIA, keyboard, focus-order spec |
 | `get_layout_guidance` | Page gutters, max-widths, breakpoints, region spacing |
+
+### Editorial tools
+
+| Tool | When to use |
+|---|---|
+| `get_writing_style` | Read the author's voice guide and any separate house punctuation rule. |
+| `get_research_guidelines` | Prepare a brief, evaluate sources, or review a draft. |
+| `get_writing_examples` | Read approved examples. Set `type` to `explanation`, `practical`, `project`, or `all` (default). |
+
+Remote design systems configured with `DESIGN_SYSTEM_DATA_URL` expose these three additional tools. The bundled tutorial retains its 28 tools. The editorial tools return Markdown from the optional `editorial` object in `style-guide.json`. Its `writing`, `punctuation`, and `research` fields are strings. Each item in `examples` has a `type`, `title`, and `text`. The server returns a tool error if the requested material is missing.
 
 ### History & search tools
 
@@ -596,7 +606,7 @@ Use the ngrok HTTPS URL as the MCP server URL in your AI client config.
 ```
 src/
   index.ts               — Express server (routes, MCP endpoint, /api/chat, /api/data)
-  mcp-server.ts          — MCP server factory; all 28 tool definitions + resources + prompts + logging
+  mcp-server.ts          — MCP server factory; tool definitions + resources + prompts + logging
   toolRunner.ts          — Local tool executor for the /api/chat agentic loop
   dataStore.ts           — Shared in-memory data store; getData/setData/resetData
   schemas.ts             — JSON Schema definitions for each data file (tokens/components/themes/icons/style-guide/design-system)

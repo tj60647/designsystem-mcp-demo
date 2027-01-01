@@ -71,6 +71,17 @@ describe("search", () => {
     });
   }
 
+  test("a step of a scale is told from the others", () => {
+    for (const step of ["spacing.1", "spacing.4", "spacing.9"]) assert.equal(first(step)?.key, step);
+  });
+
+  test("a guide with no headings, and the text before a first heading, are searched", () => {
+    const of = (research: string) => searchSystem({ ...system, styleGuide: { editorial: { research } } }, "original brief")[0];
+    for (const text of ["Check every claim against the original brief.", "Check every claim against the original brief.\n\n## Later\n\nMore."]) {
+      assert.deepEqual([of(text)?.key, of(text)?.read], ["Research guidelines", "get_research_guidelines"]);
+    }
+  });
+
   test("the limit holds, and a system with no guides is searched too", () => {
     assert.equal(searchSystem(system, "text", 3).length, 3);
     assert.equal(searchSystem({ ...system, styleGuide: null }, "button")[0].key, "button");

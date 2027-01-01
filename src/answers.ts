@@ -23,12 +23,12 @@ const SPELLED_OUT: Record<string, string[]> = { bg: ["background"], sm: ["small"
 
 // Plurals match their singular: "buttons" is "button", "captions" is "caption".
 const stem = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
-/** The words of a text that say something, as written. */
+/** The words of a text that say something, as written. A single digit is a step of a scale: spacing.1. */
 export const plainWordsOf = (text: string) => text
   .replace(/([a-z])([A-Z])/g, "$1 $2")
   .toLowerCase()
   .split(/[^a-z0-9]+/)
-  .filter((w) => w.length >= 2 && !STOPWORDS.has(w));
+  .filter((w) => (w.length >= 2 || /\d/.test(w)) && !STOPWORDS.has(w));
 const wordsOf = (text: string) => plainWordsOf(text).map(stem);
 
 /**

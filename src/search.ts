@@ -49,25 +49,28 @@ const wordsIn = (text: string): Words => {
 const plain = (md: string) => md.replace(/```[\s\S]*?```/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`>|#]/g, " ").replace(/\s+/g, " ").trim();
 const cut = (text: string) => (text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text);
 
-/** One entry for each page (# heading) of a guide and one for each of its sections (## heading). */
-function guideEntries(markdown: unknown, read: string): Searchable[] {
+/**
+ * One entry for each page (# heading) of a guide and one for each of its sections (## heading). Text
+ * before the first heading, or in a guide with none, goes under the guide's own name.
+ */
+function guideEntries(markdown: unknown, read: string, guide: string): Searchable[] {
   if (typeof markdown !== "string") return [];
   const entries: Searchable[] = [];
   let page = "";
   let fenced = false;
-  let current: { key: string; name: string; lines: string[] } | null = null;
+  let current: { key: string; name: string; lines: string[]; headed?: boolean } = { key: guide, name: guide, lines: [] };
   const close = () => {
-    if (!current) return;
     const body = plain(current.lines.join("\n"));
+    if (!current.headed && !body) return;
     entries.push({ type: "guide", key: current.key, name: current.name, body, preview: cut(body || current.name), read });
   };
   for (const line of markdown.split("\n")) {
     if (line.startsWith("```")) fenced = !fenced;
     const heading = fenced ? null : /^(##?) (.+)$/.exec(line);
-    if (!heading) { current?.lines.push(line); continue; }
+    if (!heading) { current.lines.push(line); continue; }
     close();
     if (heading[1] === "#") page = heading[2];
-    current = { key: heading[1] === "#" || !page ? heading[2] : `${page} › ${heading[2]}`, name: heading[2], lines: [] };
+    current = { key: heading[1] === "#" || !page ? heading[2] : `${page} › ${heading[2]}`, name: heading[2], lines: [], headed: true };
   }
   close();
   return entries;
@@ -89,12 +92,12 @@ function entriesOf({ tokens, components, icons, styleGuide }: SearchableSystem):
     ...(Array.isArray(styleGuide?.principles) ? styleGuide.principles : []).filter((p) => typeof p.name === "string").map((p): Searchable => ({
       type: "guide", key: `Principles › ${p.name}`, name: String(p.name), body: `${p.description ?? ""} ${p.implication ?? ""}`, preview: cut(String(p.description ?? p.name)), read: 'get_style_guide {"section":"principles"}',
     })),
-    ...guideEntries(guidelines.content, 'get_style_guide {"section":"content"}'),
-    ...guideEntries(guidelines.layout, "design-system://guidelines/layout"),
-    ...guideEntries(guidelines.accessibility, "design-system://guidelines/accessibility"),
-    ...guideEntries(guidelines.motion, "design-system://guidelines/motion"),
-    ...guideEntries(editorial.writing, "get_writing_style"),
-    ...guideEntries(editorial.research, "get_research_guidelines"),
+    ...guideEntries(guidelines.content, 'get_style_guide {"section":"content"}', "Content"),
+    ...guideEntries(guidelines.layout, "design-system://guidelines/layout", "Layout"),
+    ...guideEntries(guidelines.accessibility, "design-system://guidelines/accessibility", "Accessibility"),
+    ...guideEntries(guidelines.motion, "design-system://guidelines/motion", "Motion"),
+    ...guideEntries(editorial.writing, "get_writing_style", "Writing style"),
+    ...guideEntries(editorial.research, "get_research_guidelines", "Research guidelines"),
     ...(Array.isArray(editorial.examples) ? editorial.examples : []).map((e): Searchable => ({
       type: "guide", key: `Writing examples › ${e.title}`, name: e.title, body: `${e.type} writing example ${e.text}`, preview: cut(plain(e.text)), read: `get_writing_examples {"type":"${e.type}"}`,
     })),

@@ -10,9 +10,8 @@ Both production builds finish Ready again since Node 24 was pinned (#63, 1 Janua
 
 ## Next step
 
-In `tj60647/designsystem-studio`, bring over what this repository gained since it was copied, so that the studio can take its place:
+In `tj60647/designsystem-studio`, bring over what this repository gained since 19 December, when the studio took its two October changes (the studio's #6) and did everything this server did:
 
-- the two October changes (`d77dc7a`, `6de6976`), which the studio's own NEXT.md starts with;
 - the editorial tools (31 December, #64);
 - from 1 January (#65): the instructions sent on connecting, the `content` section of `get_style_guide`, search over the written guides (`src/search.ts`), the read-only label on every tool, the `review-draft` prompt, and the guard that refuses every spelling of the routes that load data.
 

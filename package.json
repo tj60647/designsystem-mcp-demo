@@ -21,7 +21,7 @@
     "ws:dev": "turbo dev",
     "ws:build": "turbo build",
     "ws:typecheck": "turbo typecheck",
-    "test:answers": "node --import tsx/esm --test tests/answers.test.ts"
+    "test:answers": "node --import tsx/esm --test tests/answers.test.ts tests/search.test.ts"
   },
   "engines": {
     "node": "24.x"

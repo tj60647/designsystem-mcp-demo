@@ -40,7 +40,7 @@ async function mcpCall(method: string, params: unknown = {}): Promise<unknown> {
   const body = { jsonrpc: "2.0", id: ++_mcpSeq, method, params };
   const res = await fetch(`${BASE_URL}/mcp`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
     body: JSON.stringify(body),
   });
 

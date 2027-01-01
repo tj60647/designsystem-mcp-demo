@@ -4,9 +4,9 @@
  * License: MIT
  *
  * Defines the MCP server and registers all six primitive types:
- *   - Tools (28 plus 3 for remote design systems): executable functions for querying design system data
+ *   - Tools (28 plus 3 for remote design systems), all read-only: executable functions for querying design system data
  *   - Resources (14 URIs + templates): read-only reference documents
- *   - Prompts (10): reusable parameterized templates for LLM interaction
+ *   - Prompts (10 plus 1 for remote design systems): reusable parameterized templates for LLM interaction
  *   - Logging: structured log events via notifications/message
  *   - Sampling: server-initiated LLM completions via the client
  *   - Elicitation: interactive user input requests
@@ -23,6 +23,8 @@ import { z } from "zod";
 import { getData, isReadOnly } from "./dataStore.js";
 import { DATA_SCHEMAS } from "./schemas.js";
 import { componentNotFound, rankTokens, validateUsage, type PlannedComponents } from "./answers.js";
+import { searchAnswer, type SearchableSystem } from "./search.js";
+import { GUIDELINE_CONTENT, STYLE_GUIDE_SECTIONS, styleGuideAnswer } from "./styleGuide.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -121,9 +123,10 @@ interface DeprecationEntry {
   replacements: string[];
 }
 
-const exampleTypes = ["explanation", "practical", "project"] as const;
+// The kinds of example come from the published data, so a design system can add one (a position
+// paper, say) with no change here.
 const writingExamples = z.array(z.object({
-  type: z.enum(exampleTypes),
+  type: z.string().min(1),
   title: z.string().min(1),
   text: z.string().min(1),
 }));
@@ -138,8 +141,11 @@ interface StyleGuideData {
   // describes the loaded system rather than the sample one.
   layoutGuidance?:     Record<string, unknown>;
   guidelines?:         Partial<Record<"accessibility" | "layout" | "content" | "motion", string>>;
+  // Optional: what to tell an assistant when it connects, before it calls anything.
+  instructions?: string;
   editorial?: {
     writing?: string;
+    precedence?: string;
     punctuation?: string;
     research?: string;
     examples?: z.infer<typeof writingExamples>;
@@ -147,6 +153,10 @@ interface StyleGuideData {
   // Optional: components the system plans but does not have yet, so an agent says "planned".
   plannedComponents?:  PlannedComponents;
 }
+
+// Every tool here only reads, and only this server's own data. Some clients ask before they call a
+// tool that does not say so.
+const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
 
 // ── Utilities ─────────────────────────────────────────────────────────────
 
@@ -318,35 +328,6 @@ Use \`layout.zIndex\` tokens - never set z-index manually.
 | toast | layout.zIndex.toast | 500 |
 `;
 
-const GUIDELINE_CONTENT = `# Content Guidelines
-
-## Voice and Tone
-- **Clear and direct**: Use plain language. Prefer active voice. Avoid jargon.
-- **Helpful**: Lead with what the user can do, not what they cannot.
-- **Concise**: Remove words that do not add meaning. Aim for scannable text.
-- **Human**: Write as if talking to the user, not at them.
-
-## Writing Conventions
-- Use sentence case for UI labels (e.g. "Save changes", not "Save Changes").
-- Use title case only for proper nouns and product names.
-- End action labels with a verb ("Save", "Continue", "Delete file").
-- For confirmations: state what will happen ("Delete this item? This cannot be undone.").
-- For empty states: explain why empty and what to do ("No results. Try adjusting your filters.").
-- For error messages: explain what went wrong and how to fix it.
-
-## Terminology
-- Use "sign in" / "sign out" (not "log in" / "log out").
-- Use "email address" (not "email").
-- Use "optional" for non-required fields.
-- Use "loading" for async operations in progress.
-- Avoid "click" - use "select" or "choose" for inclusivity with touch and keyboard.
-
-## Microcopy
-- Button labels: 1-3 words, imperative verb. ("Save", "Delete account", "Continue to payment")
-- Placeholder text: Describe the expected format, not the field name. ("YYYY-MM-DD" not "Date")
-- Tooltips: One sentence max. No punctuation unless multiple sentences.
-`;
-
 const GUIDELINE_MOTION = `# Motion and Animation Guidelines
 
 ## Principles
@@ -382,6 +363,27 @@ const GUIDELINE_MOTION = `# Motion and Animation Guidelines
 - Button loading: spinner fade-in, ease-out, 100ms
 `;
 
+// ── Review a draft ────────────────────────────────────────────────────────
+// The passes run in this order because a correction to the evidence can change the argument, and a
+// correction to the argument can change the wording. Each names the guide it is judged against.
+function reviewDraftPrompt(draft: string, kind?: string, sources?: string): string {
+  return `Review this ${kind ?? "draft"} in three passes, in this order. Finish one before you begin the next, because a correction to the evidence can change the argument, and a correction to the argument can change the wording.
+
+1. Evidence. Call get_research_guidelines. List each material claim and the source given for it. Report a claim with no source, an intention or a memory attributed to someone without their own account, and an outcome stated where only the intention is known. Where the draft describes the author's own test, check that it says what was tested, what changed between tests, who judged, how many tries there were, what was measured, and what the result cannot show.
+
+2. Argument. State the main point in one sentence. Check that each part supports it, that no conclusion goes further than its evidence, and that the ending answers the question the opening raises. Where the draft argues a position, check that it presents the strongest opposing view fairly and says what would change the author's mind.
+
+3. Voice. For an essay, a position paper, a project account, or an explanation in the author's voice, call get_writing_style. For interface text, a guide page, a caption, a report, or slides, call get_style_guide with section "content". Spelling, punctuation, dates, and numbers follow the "content" section in every kind of writing.${kind ? "" : " Say first which kind of writing this is."}
+
+For each finding, quote the passage, name the guide and the rule, and suggest a revision. List the findings that affect whether the draft is true before those that affect how it reads. Mark as unverified any claim you could not check, and say what would settle it. Leave the draft itself unchanged.
+
+${sources ? `Sources:\n\n${sources}` : "No sources were supplied, so report which claims need one and treat none of them as verified."}
+
+Draft:
+
+${draft}`;
+}
+
 // ── MCP Server factory ────────────────────────────────────────────────────
 // Returns a fully configured McpServer with all tools, resources, and prompts.
 // Called once per HTTP request in stateless mode. Data is read from the shared
@@ -400,7 +402,7 @@ export function createMcpServer(): McpServer {
   const server = new McpServer({
     name: "design-system-mcp",
     version: "0.3.0",
-  });
+  }, styleGuide?.instructions ? { instructions: styleGuide.instructions } : undefined);
 
   // ── Logging helper ─────────────────────────────────────────────────────
   function log(
@@ -424,6 +426,7 @@ export function createMcpServer(): McpServer {
     "list_token_categories",
     "List all top-level token categories available in the design system (e.g. color, typography, spacing, borderRadius, shadow). Use this first to discover what token data is available before calling get_tokens.",
     {},
+    READ_ONLY,
     async (_args, _extra) => {
       const start = Date.now();
       const categories = Object.keys(tokens);
@@ -444,6 +447,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .describe("Optional token category. If omitted, all tokens are returned. Example: \"color\""),
     },
+    READ_ONLY,
     async ({ category }, _extra) => {
       const start = Date.now();
       if (category && !(category in tokens)) {
@@ -468,6 +472,7 @@ export function createMcpServer(): McpServer {
     {
       tokenPath: z.string().min(1).describe("Dot-notation path to the token. Example: \"color.primary.600\""),
     },
+    READ_ONLY,
     async ({ tokenPath }, _extra) => {
       const start = Date.now();
       const value = getByPath(tokens as unknown as Record<string, unknown>, tokenPath);
@@ -490,6 +495,7 @@ export function createMcpServer(): McpServer {
     "list_components",
     "List all components in the design system with their names, descriptions, available variants, and sizes. Use this to discover what components are available before calling get_component.",
     {},
+    READ_ONLY,
     async (_args, _extra) => {
       const start = Date.now();
       const summary = Object.entries(components).map(([key, spec]) => ({
@@ -513,6 +519,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("The component key or name (case-insensitive). Examples: \"button\", \"input\", \"card\", \"badge\"."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -542,6 +549,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("The component key (e.g. \"button\", \"input\", \"card\")."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -571,6 +579,7 @@ export function createMcpServer(): McpServer {
     {
       colorValue: z.string().min(1).describe("A CSS color value to look up. Examples: \"#2563eb\", \"#ffffff\", \"rgb(37, 99, 235)\"."),
     },
+    READ_ONLY,
     async ({ colorValue }, _extra) => {
       const start = Date.now();
       const normalized = colorValue.trim().toLowerCase();
@@ -603,6 +612,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("The component key (e.g. \"button\", \"input\", \"card\", \"badge\")."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -631,6 +641,7 @@ export function createMcpServer(): McpServer {
       componentName: z.string().min(1).describe("Component key, e.g. \"button\", \"input\"."),
       config: z.record(z.unknown()).describe("Props/config object to validate, e.g. { variant: \"primary\", size: \"xl\" }."),
     },
+    READ_ONLY,
     async ({ componentName, config }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -674,6 +685,7 @@ export function createMcpServer(): McpServer {
         .optional()
         .describe("Optionally restrict the search to a single token category."),
     },
+    READ_ONLY,
     async ({ intent, category }, _extra) => {
       const start = Date.now();
       const source: Record<string, unknown> = category
@@ -703,6 +715,7 @@ export function createMcpServer(): McpServer {
     {
       properties: z.record(z.string()).describe("Map of CSS property names to values, e.g. { \"background-color\": \"#2563eb\", \"font-size\": \"14px\" }."),
     },
+    READ_ONLY,
     async ({ properties }, _extra) => {
       const start = Date.now();
       const allFlat = flattenAllTokens(tokens as unknown as Record<string, unknown>);
@@ -738,55 +751,22 @@ export function createMcpServer(): McpServer {
   // ── TOOL: search ────────────────────────────────────────────────────────
   server.tool(
     "search",
-    "Search across all design system tokens, components, and icons by keyword. Returns matching tokens, components, and icons ranked by relevance. Use this to discover the right token or component for a given term.",
+    "Search the design system by keyword: tokens, components, icons, and the sections of its written guides, such as writing, layout, and accessibility. Returns the best matches first. A guide's \"read\" says which tool or resource returns it. Returns nothing when no match is close enough.",
     {
-      query: z.string().min(1).describe("Search term, e.g. \"primary blue\" or \"modal overlay\"."),
+      query: z.string().min(1).describe("Search term, e.g. \"focus ring\", \"sortable table\", or \"slide headlines\"."),
       limit: z.number().int().min(1).max(50).optional().describe("Maximum number of results to return (default 10, max 50)."),
     },
+    READ_ONLY,
     async ({ query, limit = 10 }, _extra) => {
       const start = Date.now();
-      const queryWords = query.toLowerCase().split(/[\s\-_./,;:!?]+/).filter(Boolean);
-      type SearchResult = { type: "token" | "component" | "icon"; key: string; score: number; preview: string };
-      const results: SearchResult[] = [];
-
-      const flat = flattenAllTokens(tokens as unknown as Record<string, unknown>);
-      for (const [tokenPath, meta] of Object.entries(flat)) {
-        const segments = tokenPath.toLowerCase().split(".");
-        let score = 0;
-        for (const word of queryWords) {
-          for (const seg of segments) {
-            if (seg.includes(word) || word.includes(seg)) score += 2;
-          }
-          if (meta.description) {
-            for (const dw of meta.description.toLowerCase().split(/\W+/)) {
-              if (dw && (dw.includes(word) || word.includes(dw))) score += 3;
-            }
-          }
-        }
-        if (score > 0) results.push({ type: "token", key: tokenPath, score, preview: meta.value });
-      }
-
-      const wordRegexes = queryWords.map(w => new RegExp(w, "g"));
-      for (const [compKey, spec] of Object.entries(components)) {
-        const haystack = [spec.name, spec.description, ...(spec.variants ?? []), ...Object.keys(spec.props ?? {}), ...(spec.constraints ?? [])].join(" ").toLowerCase();
-        let score = 0;
-        for (const re of wordRegexes) { re.lastIndex = 0; score += (haystack.match(re) ?? []).length * 2; }
-        if (score > 0) results.push({ type: "component", key: compKey, score, preview: spec.description });
-      }
-
-      for (const [iconKey, icon] of Object.entries(icons)) {
-        const haystack = [icon.name, icon.category, icon.description, ...icon.keywords].join(" ").toLowerCase();
-        let score = 0;
-        for (const re of wordRegexes) { re.lastIndex = 0; score += (haystack.match(re) ?? []).length * 2; }
-        if (score > 0) results.push({ type: "icon", key: iconKey, score, preview: `${icon.category} icon — ${icon.description}` });
-      }
-
-      results.sort((a, b) => b.score - a.score);
-      const sliced = results.slice(0, limit);
-      log("info", "search.executed", { query, result_count: sliced.length, duration_ms: Date.now() - start });
-      if (sliced.length === 0) log("warning", "search.no_results", { query, suggestions: [] });
+      const { count, text } = searchAnswer({
+        tokens: flattenAllTokens(tokens as unknown as Record<string, unknown>),
+        components, icons, styleGuide: styleGuide as SearchableSystem["styleGuide"],
+      }, query, limit);
+      log("info", "search.executed", { query, result_count: count, duration_ms: Date.now() - start });
+      if (count === 0) log("warning", "search.no_results", { query, suggestions: [] });
       return {
-        content: [{ type: "text" as const, text: JSON.stringify({ query, results: sliced }, null, 2) }],
+        content: [{ type: "text" as const, text }],
       };
     }
   );
@@ -798,6 +778,7 @@ export function createMcpServer(): McpServer {
     {
       dataType: z.enum(["tokens", "components", "themes", "icons"]).describe("The data file whose schema you want. One of: \"tokens\", \"components\", \"themes\", \"icons\"."),
     },
+    READ_ONLY,
     async ({ dataType }, _extra) => {
       log("info", "tool.invoked", { tool: "get_schema", params: { dataType }, duration_ms: 0, result_size: 1 });
       return {
@@ -815,6 +796,7 @@ export function createMcpServer(): McpServer {
     "list_themes",
     "List all available themes in the design system (e.g. light, dark). Returns theme keys, names, and descriptions.",
     {},
+    READ_ONLY,
     async (_args, _extra) => {
       const start = Date.now();
       const summary = Object.entries(themes).map(([key, spec]) => ({ key, name: spec.name, description: spec.description }));
@@ -832,6 +814,7 @@ export function createMcpServer(): McpServer {
     {
       themeName: z.string().min(1).describe("The theme key (e.g. \"light\", \"dark\")."),
     },
+    READ_ONLY,
     async ({ themeName }, _extra) => {
       const start = Date.now();
       const key  = themeName.toLowerCase().trim();
@@ -858,6 +841,7 @@ export function createMcpServer(): McpServer {
       category: z.string().optional().describe("Optional category filter, e.g. \"navigation\", \"action\", \"status\"."),
       tag:      z.string().optional().describe("Optional keyword/tag filter to narrow results."),
     },
+    READ_ONLY,
     async ({ category, tag }, _extra) => {
       const start = Date.now();
       let entries = Object.entries(icons);
@@ -885,6 +869,7 @@ export function createMcpServer(): McpServer {
     {
       iconName: z.string().min(1).describe("The icon key or name (e.g. \"arrow-right\", \"check\", \"alert-triangle\")."),
     },
+    READ_ONLY,
     async ({ iconName }, _extra) => {
       const start = Date.now();
       const key  = iconName.toLowerCase().trim().replace(/\s+/g, "-");
@@ -912,6 +897,7 @@ export function createMcpServer(): McpServer {
       query: z.string().min(1).describe("Natural-language search term, e.g. \"warning\", \"user profile\", \"close\"."),
       limit: z.number().int().min(1).max(20).optional().describe("Maximum results to return (default 5)."),
     },
+    READ_ONLY,
     async ({ query, limit = 5 }, _extra) => {
       const start = Date.now();
       const queryWords = query.toLowerCase().split(/[\s\-_./,;:!?]+/).filter(Boolean);
@@ -942,6 +928,7 @@ export function createMcpServer(): McpServer {
       foreground: z.string().min(1).describe("Foreground (text) color as a hex value, e.g. \"#1e293b\"."),
       background: z.string().min(1).describe("Background color as a hex value, e.g. \"#ffffff\"."),
     },
+    READ_ONLY,
     async ({ foreground, background }, _extra) => {
       const start = Date.now();
       const ratio = contrastRatio(foreground, background);
@@ -977,6 +964,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("Component key (e.g. \"button\", \"modal\", \"input\")."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -1010,6 +998,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("Component key (e.g. \"button\", \"badge\", \"card\")."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -1041,6 +1030,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("Component key (e.g. \"button\", \"modal\", \"form\")."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -1070,6 +1060,7 @@ export function createMcpServer(): McpServer {
     {
       componentName: z.string().min(1).describe("Component key (e.g. \"input\", \"button\", \"form\")."),
     },
+    READ_ONLY,
     async ({ componentName }, _extra) => {
       const start = Date.now();
       const key  = componentName.toLowerCase().trim();
@@ -1099,6 +1090,7 @@ export function createMcpServer(): McpServer {
     {
       context: z.string().optional().describe("Optional layout context, e.g. \"page\", \"form\", \"dashboard\", \"modal\"."),
     },
+    READ_ONLY,
     async ({ context }, _extra) => {
       const start = Date.now();
       const layoutTokens = tokens.layout as Record<string, unknown>;
@@ -1129,6 +1121,7 @@ export function createMcpServer(): McpServer {
     "get_spacing_scale",
     "Get the complete spacing scale with semantic usage hints for each step (e.g. 'between label and input: spacing.2').",
     {},
+    READ_ONLY,
     async (_args, _extra) => {
       const start = Date.now();
       const spacingTokens = tokens.spacing as Record<string, TokenEntry>;
@@ -1169,6 +1162,7 @@ export function createMcpServer(): McpServer {
       fromVersion: z.string().optional().describe("Minimum version (inclusive), e.g. \"0.2.0\"."),
       toVersion:   z.string().optional().describe("Maximum version (inclusive), e.g. \"0.3.0\"."),
     },
+    READ_ONLY,
     async ({ fromVersion, toVersion }, _extra) => {
       const start = Date.now();
       const parseVer = (v: string) => v.split(".").map(Number);
@@ -1198,6 +1192,7 @@ export function createMcpServer(): McpServer {
     {
       type: z.enum(["token", "component", "endpoint", "all"]).optional().describe("Filter by deprecation type. Omit or use \"all\" for everything."),
     },
+    READ_ONLY,
     async ({ type = "all" }, _extra) => {
       const start = Date.now();
       const filtered = type === "all" ? deprecations : deprecations.filter(d => d.type === type);
@@ -1211,18 +1206,18 @@ export function createMcpServer(): McpServer {
   // ── TOOL: get_style_guide ─────────────────────────────────────────────
   server.tool(
     "get_style_guide",
-    "Retrieve design style guide content: principles, color usage rules, typography usage guidance, and composition patterns. Use 'section' to narrow the response.",
+    "Retrieve style guide content: principles, color usage rules, typography usage guidance, composition patterns, and content, the writing rules for interface text, pages, captions, reports, and slides. Name a 'section': the complete guide can be very long.",
     {
-      section: z.enum(["principles", "colorUsage", "typographyUsage", "compositionPatterns", "all"])
+      section: z.enum(STYLE_GUIDE_SECTIONS)
         .optional()
-        .describe("Section to retrieve. Omit or use \"all\" for the complete style guide."),
+        .describe("Section to retrieve. \"content\" is the writing rules, as Markdown. Omit or use \"all\" for the complete style guide."),
     },
+    READ_ONLY,
     async ({ section = "all" }, _extra) => {
       const start = Date.now();
-      const result = section === "all" ? styleGuide : { [section]: styleGuide[section as keyof StyleGuideData] };
       log("info", "tool.invoked", { tool: "get_style_guide", params: { section }, duration_ms: Date.now() - start });
       return {
-        content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+        content: [{ type: "text" as const, text: styleGuideAnswer(styleGuide as unknown as Record<string, unknown>, section) }],
       };
     }
   );
@@ -1231,6 +1226,9 @@ export function createMcpServer(): McpServer {
     // Keep optional editorial material separate so a research request does not
     // introduce voice guidance or examples into the writer's context.
     const editorial = styleGuide?.editorial;
+    const parsed = writingExamples.safeParse(editorial?.examples);
+    const published = parsed.success ? parsed.data : [];
+    const exampleTypes = [...new Set(published.map(example => example.type))];
     function unavailable(subject: string) {
       return {
         isError: true,
@@ -1239,12 +1237,16 @@ export function createMcpServer(): McpServer {
     }
 
     server.registerTool("get_writing_style", {
-      description: "Read the author's writing style and voice guide for essays, project descriptions, and explanations. House punctuation is supplied separately. Use get_writing_examples for complete examples.",
-      annotations: { readOnlyHint: true },
+      description: "Read the author's writing style and voice guide for essays, project descriptions, and explanations. It comes with the house punctuation and with which guide to follow where this one and the site's rules differ. Use get_writing_examples for complete examples.",
+      annotations: READ_ONLY,
     }, async () => {
       const writing = editorial?.writing;
       if (typeof writing !== "string" || !writing.trim()) return unavailable("writing style guide");
       const content = [{ type: "text" as const, text: writing }];
+      const precedence = editorial?.precedence;
+      if (typeof precedence === "string" && precedence.trim()) {
+        content.push({ type: "text", text: `## Which guide to follow\n\n${precedence} The site's rules are in get_style_guide, section "content".` });
+      }
       const punctuation = editorial?.punctuation;
       if (typeof punctuation === "string" && punctuation.trim()) {
         content.push({ type: "text", text: `## House punctuation\n\n${punctuation}` });
@@ -1253,8 +1255,8 @@ export function createMcpServer(): McpServer {
     });
 
     server.registerTool("get_research_guidelines", {
-      description: "Read the research and editorial process before preparing a brief, checking sources, attributing intent, or drafting and revising a project account.",
-      annotations: { readOnlyHint: true },
+      description: "Read the research and editorial process before preparing a brief, checking sources, attributing intent, drafting and revising a project account, arguing a position, or reporting a test.",
+      annotations: READ_ONLY,
     }, async () => {
       const research = editorial?.research;
       if (typeof research !== "string" || !research.trim()) return unavailable("research guidelines");
@@ -1265,16 +1267,19 @@ export function createMcpServer(): McpServer {
       description: "Read approved writing examples as Markdown. Use these to study the author's voice. Source facts for new work independently.",
       inputSchema: {
         type: z.enum(["all", ...exampleTypes]).optional()
-          .describe("Choose explanation, practical guidance (practical), or a project description (project). Omit for all examples."),
+          .describe("The kind of writing: practical is practical guidance, and project is a project description. Omit for all examples."),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY,
     }, async ({ type = "all" }) => {
-      const result = writingExamples.safeParse(editorial?.examples);
-      if (!result.success) return unavailable("writing examples");
-      const examples = result.data.filter(example => type === "all" || example.type === type);
-      if (!examples.length) return unavailable(`writing examples for ${type}`);
-      const text = examples.map(example => `## ${example.title}\n\n${example.text}`).join("\n\n");
-      return { content: [{ type: "text", text }] };
+      const examples = published.filter(example => type === "all" || example.type === type);
+      if (!examples.length) return unavailable("writing examples");
+      const content = [{ type: "text" as const, text: examples.map(example => `## ${example.title}\n\n${example.text}`).join("\n\n") }];
+      // Examples keep their own punctuation, and an assistant tends to copy what it is shown.
+      const punctuation = editorial?.punctuation;
+      if (typeof punctuation === "string" && punctuation.trim()) {
+        content.push({ type: "text", text: `## House punctuation for new writing\n\n${punctuation}` });
+      }
+      return { content };
     });
   }
 
@@ -1600,6 +1605,25 @@ export function createMcpServer(): McpServer {
       };
     }
   );
+
+  if (isReadOnly()) {
+    // Reads the guides with the editorial tools, so it is offered where they are.
+    server.prompt(
+      "design-system/review-draft",
+      "Review a piece of writing in three passes: its evidence, then its argument, then its voice.",
+      {
+        draft:   z.string().describe("The draft to review."),
+        kind:    z.string().optional().describe("What it is (e.g. 'position paper', 'project description', 'interface text', 'slides')."),
+        sources: z.string().optional().describe("The brief, notes, or sources the draft was written from."),
+      },
+      async ({ draft, kind, sources }) => ({
+        messages: [{
+          role: "user" as const,
+          content: { type: "text" as const, text: reviewDraftPrompt(draft, kind, sources) },
+        }],
+      })
+    );
+  }
 
   // ── Migrate & Fix ──────────────────────────────────────────────────────
 

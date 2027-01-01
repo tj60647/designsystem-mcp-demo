@@ -16,6 +16,8 @@
  *   Style Guide        — explains design principles, color usage, typography, and composition patterns
  */
 
+import { STYLE_GUIDE_SECTIONS } from "./styleGuide.js";
+
 // ── OpenRouter tool definitions ───────────────────────────────────────────
 // These mirror the MCP tools but are expressed in the OpenAI function-calling
 // format that OpenRouter understands.
@@ -185,7 +187,7 @@ export const OPENROUTER_TOOLS = [
     type: "function",
     function: {
       name: "search",
-      description: "Search across all design system tokens, components, and icons by keyword. Returns matching results ranked by relevance.",
+      description: "Search design system tokens, components, icons, and written guidance by keyword. Returns the best matches first, or nothing when no match is close enough.",
       parameters: {
         type: "object",
         properties: {
@@ -229,7 +231,7 @@ export const OPENROUTER_TOOLS = [
   { type: "function", function: { name: "get_spacing_scale", description: "Get the complete spacing scale with semantic usage hints for each step.", parameters: { type: "object", properties: {}, required: [] } } },
   { type: "function", function: { name: "get_changelog", description: "Get the design system version history, filterable by version range.", parameters: { type: "object", properties: { fromVersion: { type: "string", description: "Inclusive lower bound version, e.g. '0.2.0'." }, toVersion: { type: "string", description: "Inclusive upper bound version, e.g. '0.3.0'." } }, required: [] } } },
   { type: "function", function: { name: "get_deprecations", description: "List all deprecated tokens, components, patterns, and endpoints with migration paths.", parameters: { type: "object", properties: { type: { type: "string", enum: ["token", "component", "endpoint", "all"] } }, required: [] } } },
-  { type: "function", function: { name: "get_style_guide", description: "Retrieve design style guide content: principles, color usage rules, typography usage, and composition patterns.", parameters: { type: "object", properties: { section: { type: "string", enum: ["principles", "colorUsage", "typographyUsage", "compositionPatterns", "all"] } }, required: [] } } },
+  { type: "function", function: { name: "get_style_guide", description: "Retrieve style guide content: principles, color usage rules, typography usage, composition patterns, and content (writing rules for interface text).", parameters: { type: "object", properties: { section: { type: "string", enum: [...STYLE_GUIDE_SECTIONS] } }, required: [] } } },
   // AI generation
   {
     type: "function",
@@ -340,7 +342,7 @@ export const GENERATOR_SYSTEM_PROMPT =
 export const STYLE_GUIDE_SYSTEM_PROMPT =
   "You are a design system style guide expert. Your role is to explain design principles, color usage rules, " +
   "typography guidelines, and composition patterns from the style guide.\n" +
-  "1. Call get_style_guide with the relevant section (principles, colorUsage, typographyUsage, compositionPatterns, or all).\n" +
+  "1. Call get_style_guide with the relevant section (principles, colorUsage, typographyUsage, compositionPatterns, content, or all).\n" +
   "2. Use get_token or get_tokens to resolve exact token values when explaining color or typography guidance.\n" +
   "3. Use check_contrast to verify or demonstrate color pairing contrast ratios referenced in the color usage rules.\n" +
   "Answer with clear, actionable guidance grounded in the actual style guide content — never guess or invent values.\n\n" +

@@ -36,6 +36,7 @@ const app = express();
 const editorialTools = isReadOnly()
   ? ["get_writing_style", "get_research_guidelines", "get_writing_examples"]
   : [];
+const editorialPrompts = isReadOnly() ? ["design-system/review-draft"] : [];
 
 // Parse incoming JSON bodies — required for MCP's JSON-RPC message format.
 // Explicit 100 kb cap prevents oversized payloads from exhausting memory.
@@ -80,7 +81,7 @@ app.get("/health", (_req, res) => {
     primitives: {
       tools: 28 + editorialTools.length,
       resources: "16 URIs",
-      prompts: 10,
+      prompts: 10 + editorialPrompts.length,
       logging: "4 levels, 14 events",
       sampling: "5 use cases",
       elicitation: "6 scenarios",
@@ -130,8 +131,18 @@ app.get("/health", (_req, res) => {
       "design-system/explain-component",
       "design-system/compare-components",
       "design-system/token-rationale",
+      ...editorialPrompts,
     ],
-    additionalEndpoints: {
+    // A read-only deployment names only what it answers, so nobody has to wonder whether the
+    // routes that load data are open.
+    access: isReadOnly()
+      ? "Read-only, with no sign-in. The data changes only when the design system publishes its files, and every route that would load, replace, or reset it is refused."
+      : "Open, with no sign-in. Loaded data is held in memory and shared by everyone using this server until it is reset or restarts.",
+    additionalEndpoints: isReadOnly() ? {
+      "GET /api/data/:type": "Read active data for a type (tokens, components, themes, icons, style-guide)",
+      "GET /api/schema/:type": "Download the JSON Schema for a data type (tokens, components, themes, icons, style-guide, design-system)",
+      "POST /api/validate": "Validate custom JSON against the schema for a data type without loading it",
+    } : {
       "GET /demo": "Split-panel chatbot demo UI with Component Explorer",
       "POST /api/chat": "OpenRouter-backed agentic chat with MCP tool calling",
       "GET /prompt-templates": "DEPRECATED in v0.3.0 — use MCP Prompts primitive instead. Retained for backward compatibility.",
@@ -151,13 +162,11 @@ app.get("/health", (_req, res) => {
 // the only way to change it.
 // ─────────────────────────────────────────────────────────────────────────
 if (isReadOnly()) {
-  const WRITES = new Set(["/api/data", "/api/data/reset", "/api/generate-from-website"]);
-  app.use((req, res, next) => {
-    if (req.method === "POST" && WRITES.has(req.path)) {
-      res.status(403).json({ error: "This design system is read-only: it is served from its own published files." });
-      return;
-    }
-    next();
+  // Registered as routes, so they match whatever the routes they stand in front of would: a
+  // comparison of req.path let "/api/data/" and "/API/data" through. The data store still refused
+  // them, but the website generator would have called a model first.
+  app.post(["/api/data", "/api/data/reset", "/api/generate-from-website"], (_req, res) => {
+    res.status(403).json({ error: "This design system is read-only: it is served from its own published files." });
   });
   app.use(["/mcp", "/api"], async (_req, res, next) => {
     try {
@@ -196,7 +205,7 @@ if (!isVercel) {
     console.log(`  Version       : 0.3.0`);
     console.log(`  Tools         : ${28 + editorialTools.length}`);
     console.log(`  Resources     : 14 URIs + 4 templates`);
-    console.log(`  Prompts       : 10\n`);
+    console.log(`  Prompts       : ${10 + editorialPrompts.length}\n`);
   });
 }
 

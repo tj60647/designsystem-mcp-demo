@@ -11,6 +11,8 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const TYPES = ["tokens", "components", "themes", "icons", "changelog", "deprecations", "style-guide"];
 let served: Record<string, unknown> = {};
@@ -80,5 +82,60 @@ describe("remote data mode", () => {
     await assert.rejects(store.ensureFresh(), /unavailable/);
     assert.equal(store.getData("tokens"), null);
     failing = false;
+  });
+
+  test("the MCP endpoint serves independent editorial tools from the published style guide", async (t) => {
+    process.env.DESIGN_SYSTEM_DATA_URL = base;
+    process.env.DESIGN_SYSTEM_DATA_TTL_SECONDS = "0";
+    process.env.VERCEL = "1";
+    const { default: app } = await import("../src/index.ts");
+    const http = createServer(app);
+    await new Promise<void>(resolve => http.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const client = new Client({ name: "editorial-test", version: "1" });
+    t.after(async () => { await client.close(); http.close(); });
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin)));
+
+    const { tools } = await client.listTools();
+    const health = await (await fetch(`${origin}/health`)).json();
+    assert.equal(health.primitives.tools, tools.length);
+    for (const name of ["get_writing_style", "get_research_guidelines", "get_writing_examples"]) {
+      assert.ok(health.availableTools.includes(name));
+      assert.equal(tools.find(tool => tool.name === name)?.annotations?.readOnlyHint, true);
+      const missing = await client.callTool({ name, arguments: {} });
+      assert.equal(missing.isError, true);
+      assert.match(missing.content[0].text, /no published/);
+    }
+
+    const editorial = {
+      writing: "# Voice\n\nApproved wording.",
+      punctuation: "Use the Oxford comma.",
+      research: "# Research\n\nCheck the evidence.",
+      examples: [
+        { type: "practical", title: "Advice", text: "First example." },
+        { type: "project", title: "One", text: "Second example." },
+        { type: "project", title: "Two", text: "Third example." },
+        { type: "explanation", title: "An idea", text: "Fourth example." },
+      ],
+    };
+    served["style-guide"] = { editorial };
+    const voice = await client.callTool({ name: "get_writing_style" });
+    assert.deepEqual(voice.content, [
+      { type: "text", text: editorial.writing },
+      { type: "text", text: "## House punctuation\n\n" + editorial.punctuation },
+    ]);
+    const research = await client.callTool({ name: "get_research_guidelines" });
+    assert.deepEqual(research.content, [{ type: "text", text: editorial.research }]);
+
+    const examples = (type?: string) => client.callTool({ name: "get_writing_examples", arguments: type ? { type } : {} });
+    assert.deepEqual((await examples()).content, (await examples("all")).content);
+    for (const type of ["all", "project", "explanation", "practical"]) {
+      const expected = editorial.examples.filter(item => type === "all" || item.type === type);
+      const text = expected.map(item => `## ${item.title}\n\n${item.text}`).join("\n\n");
+      assert.deepEqual((await examples(type)).content, [{ type: "text", text }]);
+    }
+    assert.equal((await examples("invalid")).isError, true);
+    served["style-guide"] = { editorial: { examples: [] } };
+    assert.equal((await examples()).isError, true);
   });
 });

@@ -33,6 +33,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname  = dirname(__filename);
 
 const app = express();
+const editorialTools = isReadOnly()
+  ? ["get_writing_style", "get_research_guidelines", "get_writing_examples"]
+  : [];
 
 // Parse incoming JSON bodies — required for MCP's JSON-RPC message format.
 // Explicit 100 kb cap prevents oversized payloads from exhausting memory.
@@ -75,7 +78,7 @@ app.get("/health", (_req, res) => {
       "A queryable context layer that makes design systems machine-readable and usable by AI.",
     data: dataSource(),
     primitives: {
-      tools: 28,
+      tools: 28 + editorialTools.length,
       resources: "16 URIs",
       prompts: 10,
       logging: "4 levels, 14 events",
@@ -96,6 +99,7 @@ app.get("/health", (_req, res) => {
       "get_layout_guidance", "get_spacing_scale",
       "get_changelog", "get_deprecations",
       "get_style_guide",
+      ...editorialTools,
     ],
     availableResources: [
       "design-system://tokens",
@@ -190,7 +194,7 @@ if (!isVercel) {
     console.log(`  Health check  : GET  /health`);
     console.log(`  MCP endpoint  : POST /mcp`);
     console.log(`  Version       : 0.3.0`);
-    console.log(`  Tools         : 28`);
+    console.log(`  Tools         : ${28 + editorialTools.length}`);
     console.log(`  Resources     : 14 URIs + 4 templates`);
     console.log(`  Prompts       : 10\n`);
   });

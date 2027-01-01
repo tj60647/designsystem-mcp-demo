@@ -24,7 +24,7 @@
     "test:answers": "node --import tsx/esm --test tests/answers.test.ts"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": "24.x"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.9.0",

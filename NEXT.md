@@ -1,6 +1,6 @@
 # Next
 
-Updated: 2026-12-18
+Updated: 2026-12-20
 
 ## Where it stands
 
@@ -8,7 +8,7 @@ A tutorial and live demo of a Design System MCP server, answering at designsyste
 
 ## Next step
 
-Fix the build, the one change this repository still needs to keep the live server working. Every Vercel build since 22 November has failed: `package.json` asks for Node `>=20.0.0`, so Vercel builds on Node 26, and installing `better-sqlite3` 12.8.0 (Node 20 to 25 only) stalls until the build is stopped about 46 minutes later. Both projects still serve their last good builds, from 3 November. Pin `"engines": { "node": "24.x" }` (the projects' own setting), push it on a branch, and confirm the preview builds of both projects, `designsystem-mcp-demo` and `aroughidea-design-system-mcp`, finish Ready. Everything else continues in `tj60647/designsystem-studio`, whose NEXT.md starts by bringing over this repository's two October changes (`d77dc7a`, `6de6976`).
+Merge the pull request `fix/pin-node-24`, then confirm the production builds of both projects, `designsystem-mcp-demo` and `aroughidea-design-system-mcp`, finish Ready. It pins `"engines": { "node": "24.x" }`. Until then every Vercel build since 22 November failed: `>=20.0.0` made Vercel build on Node 26, where installing `better-sqlite3` 12.8.0 (Node 20 to 25 only, a dev dependency through promptfoo) stalled until the build was stopped at 46 minutes, and both projects kept serving their last good builds, from 3 November. On 2026-12-20 the branch's preview builds of both projects finished Ready in about 43 seconds, answered `/health`, listed 28 MCP tools, and `aroughidea-design-system-mcp` returned A Rough Idea's components. Everything else continues in `tj60647/designsystem-studio`, whose NEXT.md starts by bringing over this repository's two October changes (`d77dc7a`, `6de6976`).
 
 ## After that
 

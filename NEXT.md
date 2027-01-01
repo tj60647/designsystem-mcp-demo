@@ -1,6 +1,6 @@
 # Next
 
-Updated: 2026-12-20
+Updated: 2027-01-01
 
 ## Where it stands
 
@@ -12,6 +12,9 @@ Merge the pull request `fix/pin-node-24`, then confirm the production builds of 
 
 ## After that
 
+- Before the switch, bring over to the studio what this repository gained since it was copied: the editorial tools (31 December) and, from 1 January, the instructions sent on connecting, the `content` section of `get_style_guide`, search over the written guides (`src/search.ts`), the read-only label on every tool, the `review-draft` prompt, and the guard that refuses every spelling of the routes that load data.
+- `tests/api.test.ts` has four tests that expect answers in an older shape: `get_tokens`, `check_contrast` (two), and `get_changelog`. They failed before 1 January too, hidden by a header the file left out.
+- `tests/buttons.spec.ts` has eight or more tests, for View Schema, Load JSON and Reset, that click buttons the demo page no longer shows, so the browser run stalls there.
 - Once the studio serves A Rough Idea's design system: point the Vercel project `aroughidea-design-system-mcp` at the studio, update the design system's README (it names this repository as the MCP's server), and archive this repository.
 
 ## Blocked or waiting

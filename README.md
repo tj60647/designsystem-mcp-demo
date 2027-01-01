@@ -241,11 +241,15 @@ AI clients call these tools via `POST /mcp` using the JSON-RPC protocol.
 
 | Tool | When to use |
 |---|---|
-| `get_writing_style` | Read the author's voice guide and any separate house punctuation rule. |
+| `get_writing_style` | Read the author's voice guide, which guide to follow where it and the site's rules differ, and the house punctuation rule. |
 | `get_research_guidelines` | Prepare a brief, evaluate sources, or review a draft. |
-| `get_writing_examples` | Read approved examples. Set `type` to `explanation`, `practical`, `project`, or `all` (default). |
+| `get_writing_examples` | Read approved examples. Set `type` to one of the kinds published, such as `explanation`, `practical`, or `project`, or to `all` (default). |
 
-Remote design systems configured with `DESIGN_SYSTEM_DATA_URL` expose these three additional tools. The bundled tutorial retains its 28 tools. The editorial tools return Markdown from the optional `editorial` object in `style-guide.json`. Its `writing`, `punctuation`, and `research` fields are strings. Each item in `examples` has a `type`, `title`, and `text`. The server returns a tool error if the requested material is missing.
+Remote design systems configured with `DESIGN_SYSTEM_DATA_URL` expose these three additional tools. The bundled tutorial retains its 28 tools. The editorial tools return Markdown from the optional `editorial` object in `style-guide.json`. Its `writing`, `precedence`, `punctuation`, and `research` fields are strings. Each item in `examples` has a `type`, `title`, and `text`; a new `type` needs no change here. The server returns a tool error if the requested material is missing.
+
+The same deployments have an eleventh prompt, `design-system/review-draft`, which reviews a draft's evidence, then its argument, then its voice. If `style-guide.json` has an `instructions` string, the server gives it to an assistant when it connects. Keep it under 2,000 characters, because some clients cut it off there.
+
+Every tool is marked read-only (`readOnlyHint`), so a client can skip asking before it calls one.
 
 ### History & search tools
 
@@ -253,8 +257,8 @@ Remote design systems configured with `DESIGN_SYSTEM_DATA_URL` expose these thre
 |---|---|
 | `get_changelog` | Version history filterable by version range |
 | `get_deprecations` | Deprecations with migration paths and removal timelines |
-| `get_style_guide` | Design principles, color usage rules, typography guidance, and composition patterns |
-| `search` | Full-text search across all tokens, components, and icons |
+| `get_style_guide` | Design principles, color usage rules, typography guidance, composition patterns, and the writing rules (`section: "content"`). Name a section: the whole guide can be very long |
+| `search` | Keyword search across tokens, components, icons, and the sections of the written guides. Returns nothing when no match is close enough |
 | `get_schema` | JSON Schema for a data file — use before loading custom JSON |
 
 ---

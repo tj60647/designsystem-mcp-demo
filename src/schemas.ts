@@ -131,6 +131,10 @@ const STYLE_GUIDE_SCHEMA_BODY = {
       description: "Named composition patterns with component lists, spacing conventions, and slot definitions.",
       items: { type: "object" },
     },
+    instructions: {
+      type: "string",
+      description: "What to tell an assistant when it connects. Some clients cut it off at 2,000 characters.",
+    },
     editorial: {
       type: "object",
       description: "Optional editorial guidance and approved examples in Markdown.",
@@ -138,13 +142,14 @@ const STYLE_GUIDE_SCHEMA_BODY = {
         writing: { type: "string" },
         research: { type: "string" },
         punctuation: { type: "string" },
+        precedence: { type: "string", description: "Which guide to follow where the voice guide and the other rules differ." },
         examples: {
           type: "array",
           items: {
             type: "object",
             required: ["type", "title", "text"],
             properties: {
-              type: { enum: ["explanation", "practical", "project"] },
+              type: { type: "string", minLength: 1, description: "The kind of writing, such as explanation, practical, or project." },
               title: { type: "string", minLength: 1 },
               text: { type: "string", minLength: 1 },
             },

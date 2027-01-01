@@ -14,6 +14,8 @@ import { getData } from "./dataStore.js";
 import { DATA_SCHEMAS } from "./schemas.js";
 import { recordToolCall } from "./metrics.js";
 import { componentNotFound, rankTokens, validateUsage, type PlannedComponents } from "./answers.js";
+import { searchAnswer, type SearchableSystem } from "./search.js";
+import { styleGuideAnswer } from "./styleGuide.js";
 
 // ── Data ──────────────────────────────────────────────────────────────────
 interface TokenEntry {
@@ -258,38 +260,10 @@ export async function runMcpTool(name: string, args: Record<string, unknown>): P
     case "search": {
       const query      = args.query as string;
       const limit      = (args.limit as number | undefined) ?? 10;
-      const queryWords = query.toLowerCase().split(/[\s\-_./,;:!?]+/).filter(Boolean);
-      type SR = { type: "token" | "component" | "icon"; key: string; score: number; preview: string };
-      const results: SR[] = [];
-      const flat = flattenAllTokens(tokens as unknown as Record<string, unknown>);
-      for (const [tokenPath, meta] of Object.entries(flat)) {
-        const segs = tokenPath.toLowerCase().split(".");
-        let score = 0;
-        for (const word of queryWords) {
-          for (const seg of segs) if (seg.includes(word) || word.includes(seg)) score += 2;
-          if (meta.description) {
-            for (const dw of meta.description.toLowerCase().split(/\W+/)) {
-              if (dw && (dw.includes(word) || word.includes(dw))) score += 3;
-            }
-          }
-        }
-        if (score > 0) results.push({ type: "token", key: tokenPath, score, preview: meta.value });
-      }
-      const wordRegexes = queryWords.map(w => new RegExp(w, "g"));
-      for (const [compKey, spec] of Object.entries(components)) {
-        const haystack = [spec.name, spec.description, ...(spec.variants ?? []), ...Object.keys(spec.props ?? {}), ...(spec.constraints ?? [])].join(" ").toLowerCase();
-        let score = 0;
-        for (const re of wordRegexes) { re.lastIndex = 0; score += (haystack.match(re) ?? []).length * 2; }
-        if (score > 0) results.push({ type: "component", key: compKey, score, preview: spec.description });
-      }
-      for (const [iconKey, icon] of Object.entries(icons)) {
-        const haystack = [icon.name, icon.category, icon.description, ...icon.keywords].join(" ").toLowerCase();
-        let score = 0;
-        for (const re of wordRegexes) { re.lastIndex = 0; score += (haystack.match(re) ?? []).length * 2; }
-        if (score > 0) results.push({ type: "icon", key: iconKey, score, preview: `${icon.category} icon — ${icon.description}` });
-      }
-      results.sort((a, b) => b.score - a.score);
-      return JSON.stringify({ query, results: results.slice(0, limit) }, null, 2);
+      return searchAnswer({
+        tokens: flattenAllTokens(tokens as unknown as Record<string, unknown>),
+        components, icons, styleGuide: styleGuide as SearchableSystem["styleGuide"],
+      }, query, limit).text;
     }
 
     case "get_schema": {
@@ -469,8 +443,7 @@ export async function runMcpTool(name: string, args: Record<string, unknown>): P
 
     case "get_style_guide": {
       const section = (args.section as string | undefined) ?? "all";
-      const result  = section === "all" ? styleGuide : { [section]: styleGuide[section] };
-      return JSON.stringify(result, null, 2);
+      return styleGuideAnswer(styleGuide, section);
     }
 
     case "generate_design_system": {
